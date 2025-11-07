@@ -1,0 +1,68 @@
+const express = require("express");
+const jwt = require("jsonwebtoken");
+const bodyParser = require("body-parser");
+const cors = require("cors");
+
+const app = express();
+app.use(cors());
+app.use(bodyParser.json());
+
+const users = [
+  { id: 1, username: "user1", password: "password1", role: "customer" },
+  { id: 2, username: "admin", password: "admin123", role: "admin" }
+];
+
+const JWT_SECRET = "your_secret_key";
+
+// Middleware to verify JWT token
+function authenticateToken(req, res, next) {
+  const authHeader = req.headers["authorization"];
+  const token = authHeader && authHeader.split(" ")[1];
+  if (!token) return res.status(401).json({ message: "Access denied. No token provided." });
+
+  jwt.verify(token, JWT_SECRET, (err, user) => {
+    if (err) return res.status(403).json({ message: "Invalid or expired token." });
+    req.user = user;
+    next();
+  });
+}
+
+// Middleware for role-based protection
+function authorizeRole(role) {
+  return (req, res, next) => {
+    if (req.user.role !== role) return res.status(403).json({ message: "Forbidden: Access denied." });
+    next();
+  };
+}
+
+// Public Route - Login
+app.post("/login", (req, res) => {
+  const { username, password } = req.body;
+  const user = users.find(u => u.username === username && u.password === password);
+  if (!user) return res.status(401).json({ message: "Invalid credentials" });
+
+  const token = jwt.sign(
+    { id: user.id, username: user.username, role: user.role },
+    JWT_SECRET,
+    { expiresIn: "1h" }
+  );
+
+  res.json({ token });
+});
+
+// Protected Route - Accessible to all logged-in users
+app.get("/dashboard", authenticateToken, (req, res) => {
+  res.json({ message: `Welcome ${req.user.username}! This is your dashboard.` });
+});
+
+// Admin-only Protected Route
+app.get("/admin", authenticateToken, authorizeRole("admin"), (req, res) => {
+  res.json({ message: "Welcome Admin! You have full access to the system." });
+});
+
+// Customer-only Protected Route
+app.get("/customer", authenticateToken, authorizeRole("customer"), (req, res) => {
+  res.json({ message: `Hello ${req.user.username}, this is your customer portal.` });
+});
+
+app.listen(5000, () => console.log("Server running on port 5000"));
